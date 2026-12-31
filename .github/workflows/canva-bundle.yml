@@ -1,0 +1,28 @@
+name: Build Canva app
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build Canva app
+        run: |
+          git clone --depth 1 https://github.com/canva-sdks/canva-apps-sdk-starter-kit.git /tmp/canva-sdk
+          cp canva-app/app.tsx /tmp/canva-sdk/src/app.tsx
+          cd /tmp/canva-sdk
+          npm ci
+          npx @canva/cli apps build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LogoFlow-Canva-app
+          path: /tmp/canva-sdk/dist/app.js
+          if-no-files-found: error

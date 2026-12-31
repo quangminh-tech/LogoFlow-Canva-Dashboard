@@ -143,3 +143,10 @@ giữ đúng trang, nhúng ảnh Excel, PNG overlay và bảo vệ basic auth.
 - Không đảm bảo lưu khi đóng trình duyệt, xóa dữ liệu site hoặc server
   restart trước snapshot đầu tiên. Render free có ổ đĩa tạm; chỉ disk
   persistent mới giữ file server qua redeploy/restart.
+
+### Duyệt toàn bộ
+Nút **Duyệt tất cả** thống kê toàn bộ logo sẵn sàng trong STT 161–END,
+không giới hạn trang 20 dòng hoặc bộ lọc đang xem. Xác nhận sau khi kiểm
+tra thương hiệu; hệ thống xác minh file và SHA-256 trước khi duyệt, bỏ qua
+logo thiếu/lỗi. Checkbox trong đầu bảng vẫn chọn trang hiện tại; nút
+Duyệt đã chọn giữ cách duyệt từng mục khi cần.

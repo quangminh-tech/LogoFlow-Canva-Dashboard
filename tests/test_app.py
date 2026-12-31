@@ -79,6 +79,21 @@ class AppTests(unittest.TestCase):
                 self.assertEqual(self.c.post("/api/run",headers=self.h,json={"ai":False,"retry_missing":True}).status_code,200)
                 self.wait()
                 process.assert_not_called()
+    def test_approve_all_across_pages(self):
+        logos={f"{i}-Co {i}.png":png((80,40),(5,5,75,35)) for i in range(161,184)}
+        self.assertEqual(self.post_file("/api/claude","logos.zip",archive(logos)).status_code,200)
+        self.assertEqual(self.c.post("/api/run",headers=self.h,json={"ai":False,"workers":2}).status_code,200)
+        self.wait()
+        rows=self.c.get("/api/state").json()["rows"]
+        ready=[r["stt"] for r in rows if r["has_logo"] and not r["approved"]]
+        self.assertEqual(len(ready),23)
+        res=self.c.post("/api/approve",headers=self.h,json={"ids":ready+[184],"approved":True})
+        self.assertEqual(res.status_code,200,res.text)
+        self.assertEqual(res.json()["changed"],23)
+        self.assertEqual(res.json()["skipped"],[184])
+        self.assertEqual(self.c.get("/api/state").json()["counts"]["approved"],23)
+        self.assertTrue(app.rows_read()[182]["approved"])
+        self.assertFalse(app.rows_read()[183]["approved"])
     def test_csv_and_invalid_page(self):
         res=self.post_file("/api/claude","sources.csv",b"STT,company_name,website,logo_url\n161,Co 161,https://example.com,https://example.com/logo.png\n")
         self.assertEqual(res.status_code,200,res.text)

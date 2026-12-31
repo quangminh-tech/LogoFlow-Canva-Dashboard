@@ -313,13 +313,24 @@ def approve(body:Approve):
     with LOCK:
         ensure_idle();rs=rows_read()
         if any(x<SCOPE_START for x in body.ids):raise HTTPException(400,f"Chỉ duyệt STT từ {SCOPE_START}")
-        if body.approved:e.approve(DATA,rs,set(body.ids))
+        before=sum(bool(r.get("approved")) for r in rs)
+        skipped=[]
+        if body.approved:
+            wanted=set(body.ids)
+            acceptable=set()
+            for r in rs:
+                if r["stt"] not in wanted or r.get("approved"):continue
+                if r.get("status")=="REVIEW_LOGO" or not logo_complete(r):
+                    skipped.append(r["stt"]);continue
+                acceptable.add(r["stt"])
+            e.approve(DATA,rs,acceptable)
         else:
             for r in rs:
                 if r["stt"] in body.ids and eligible(r):
                     r.update(approved=False,status="LOGO_REVIEW")
             e.save(DATA,rs)
-        return {"approved":sum(bool(r.get("approved")) for r in rs)}
+        after=sum(bool(r.get("approved")) for r in rs)
+        return {"approved":after,"changed":abs(after-before),"skipped":skipped}
 
 class Override(BaseModel):
     stt:int;website:str="";logo_url:str=""

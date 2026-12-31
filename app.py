@@ -39,6 +39,23 @@ LOCK=threading.RLock(); STOP=threading.Event(); TOKEN_LOCK=threading.RLock()
 JOB={"running":False,"stage":"idle","done":0,"total":0,"message":"Sẵn sàng","error":"","logs":[]}
 TOK={}; OAUTH={}
 
+def persist_job():
+    e.atomic_json(DATA/"job.json",JOB)
+
+def recovered_job(path):
+    """A prior running flag is never treated as a live worker after restart."""
+    try:
+        recovered=json.loads((path/"job.json").read_text())
+        if not isinstance(recovered,dict):return {}
+        recovered={k:recovered[k] for k in JOB if k in recovered}
+        if recovered.get("running"):
+            recovered.update(running=False,stage="interrupted",message="Server đã khởi động lại. Bấm Tiếp tục; logo đã lưu sẽ được bỏ qua.")
+        return recovered
+    except (OSError,ValueError,TypeError):return {}
+
+JOB.update(recovered_job(DATA))
+
+
 def admin(c:Optional[HTTPBasicCredentials]=Depends(basic)):
     if ALLOW_DEV and not PASSWORD:return True
     if not c or not secrets.compare_digest(c.username.encode(),USER.encode()) or not secrets.compare_digest(c.password.encode(),PASSWORD.encode()):
@@ -84,6 +101,7 @@ def log(msg,stage=None,done=None,total=None):
         if total is not None:JOB["total"]=total
         JOB["message"]=str(msg)[:350]
         JOB["logs"]=(JOB["logs"]+[{"time":time.strftime("%H:%M:%S"),"message":str(msg)[:350]}])[-40:]
+        persist_job()
 
 def ensure_idle():
     if JOB["running"]:raise HTTPException(409,"Đang chạy một phiên; dừng hoặc chờ hoàn tất")
@@ -92,6 +110,7 @@ def start_job(fn,kind):
     with LOCK:
         ensure_idle();STOP.clear()
         JOB.update(running=True,stage=kind,done=0,total=0,message="Bắt đầu…",error="",logs=[])
+        persist_job()
     def target():
         try:
             fn()
@@ -101,10 +120,16 @@ def start_job(fn,kind):
             JOB["error"]=str(exc)[:280] if isinstance(exc,RuntimeError) else type(exc).__name__
             log("Phiên kết thúc có lỗi. Kiểm tra trạng thái từng dòng.","error")
         finally:
-            with LOCK:JOB["running"]=False
+            with LOCK:
+                JOB["running"]=False;persist_job()
     threading.Thread(target=target,daemon=True,name="logoflow-worker").start()
 
 def eligible(r):return True # Canva REST writes are not used in v2.
+
+def logo_complete(r):
+    if not r.get("logo_file") or not e.background_ready(r):return False
+    try:e.validate_logo(DATA,r);return True
+    except Exception:return False
 def row_public(r):
     keys=("stt","company","short_name","group","status","website","logo_source","website_evidence","logo_method","background","approved","design_url","error","search_done","asset_id","design_id")
     v={k:r.get(k) for k in keys}
@@ -255,8 +280,8 @@ def run(body:Run):
             for r in pending:
                 if not (r.get("website") or r.get("logo_url") or r.get("import_file")):r.update(status="REVIEW_WEBSITE",error="Thiếu nguồn; nạp ZIP/CSV Claude")
             e.save(DATA,data)
-        targets=[r for r in e.select(data,body.start,body.end) if eligible(r) and (r.get("website") or r.get("logo_url") or r.get("import_file")) and (not r.get("logo_file") or not e.background_ready(r)) and (body.retry_missing or r.get("status") not in ("REVIEW_LOGO","REVIEW_BACKGROUND"))]
-        log(f"Xử lý {len(targets)} logo chưa hoàn tất.","logos",0,len(targets))
+        targets=[r for r in e.select(data,body.start,body.end) if eligible(r) and (r.get("website") or r.get("logo_url") or r.get("import_file")) and not r.get("approved") and not logo_complete(r) and (body.retry_missing or r.get("status") not in ("REVIEW_LOGO","REVIEW_BACKGROUND"))]
+        log(f"Còn {len(targets)} logo có nguồn cần xử lý; bỏ qua logo hợp lệ đã lưu.","logos",0,len(targets))
         # Processing groups of <= workers, stop between waves. The engine skips verified existing files.
         completed=0
         for i in range(0,len(targets),body.workers):
@@ -406,13 +431,30 @@ def manifest():
 @app.get("/api/download/checkpoint",dependencies=[Depends(admin)])
 def checkpoint():
     with LOCK:
-        ensure_idle()
-        if not (DATA/"state.json").exists():raise HTTPException(404)
+        rs=rows_read()
+        if not rs:raise HTTPException(404)
         tmp=tempfile.SpooledTemporaryFile(max_size=8*1024*1024)
-        with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED) as z:
-            for p in [DATA/"companies.xlsx",DATA/"state.json",DATA/"manifest.csv",*[x for folder in ("logos","originals","incoming") for x in (DATA/folder).glob("**/*.png")]]:
-                if p.is_file():z.write(p,str(p.relative_to(DATA)))
-        tmp.seek(0)
+        try:
+            with zipfile.ZipFile(tmp,"w",zipfile.ZIP_DEFLATED) as z:
+                z.write(DATA/"companies.xlsx","companies.xlsx")
+                z.writestr("state.json",json.dumps(rs,ensure_ascii=False))
+                j=dict(JOB)
+                if j.get("running"):j.update(running=False,stage="interrupted",message="Đã khôi phục checkpoint; bấm Tiếp tục để xử lý phần còn lại.")
+                z.writestr("job.json",json.dumps(j,ensure_ascii=False))
+                seen=set()
+                for r in rs:
+                    for k,folder in (("logo_file","logos"),("original_file","originals"),("import_file","incoming")):
+                        if not r.get(k):continue
+                        path=file_guard(r[k],folder)
+                        rel=str(path.relative_to(DATA))
+                        if rel in seen:continue
+                        raw=path.read_bytes()
+                        if k=="logo_file" and hashlib.sha256(raw).hexdigest()!=r.get("logo_sha256"):
+                            raise ValueError("Logo đang cập nhật")
+                        z.writestr(rel,raw);seen.add(rel)
+            tmp.seek(0)
+        except Exception:
+            tmp.close();raise HTTPException(409,"Checkpoint đang cập nhật, thử lại sau")
     def stream():
         try:
             while chunk:=tmp.read(65536):yield chunk
@@ -437,7 +479,7 @@ def import_checkpoint(file:UploadFile=File(...)):
                     for m in members:
                         n=m.filename
                         if m.is_dir():continue
-                        if n in names or not (n in ("state.json","companies.xlsx","manifest.csv","review.html") or re.fullmatch(r"(logos|originals)/group_[0-9]+/[0-9]+\.png|incoming/[0-9]+\.png",n)):raise ValueError()
+                        if n in names or not (n in ("state.json","companies.xlsx","manifest.csv","review.html","job.json") or re.fullmatch(r"(logos|originals)/group_[0-9]+/[0-9]+\.png|incoming/[0-9]+\.png",n)):raise ValueError()
                         names.add(n);dest=t/n;dest.parent.mkdir(parents=True,exist_ok=True)
                         with z.open(m) as src,dest.open("wb") as out:shutil.copyfileobj(src,out)
                 safe_xlsx((t/"companies.xlsx").read_bytes())
@@ -453,5 +495,7 @@ def import_checkpoint(file:UploadFile=File(...)):
                 for n in ("companies.xlsx","logos","originals","incoming"):
                     if (t/n).exists():shutil.move(str(t/n),str(DATA/n))
                 e.save(DATA,rs)
+                if (t/"job.json").is_file():
+                    old=recovered_job(t);JOB.update(old);JOB.update(running=False,stage="interrupted",message="Đã khôi phục checkpoint; bấm Tiếp tục.");persist_job()
             except Exception:raise HTTPException(400,"Checkpoint không hợp lệ hoặc hash logo sai")
     return {"ok":True}

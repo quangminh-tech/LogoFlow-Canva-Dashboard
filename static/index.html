@@ -8,7 +8,7 @@
 </aside>
 <main>
 <header id="dashboard"><div><div class="eyebrow">QUẢN LÝ THÀNH PHẨM</div><h1>Thiệp chúc mừng · 161–END</h1><p>Tự xử lý các công ty có STT từ 161 đến STT cuối trong Excel.</p></div><div class="head-actions"><span id="jobBadge" class="badge neutral">Sẵn sàng</span><button id="topDownload" class="secondary">Tải checkpoint</button></div></header>
-<div id="alert" class="alert hidden" role="alert"></div><div id="storageWarning" class="warning hidden">Bộ nhớ tạm thời: tải checkpoint trước khi server khởi động lại để không mất tiến độ.</div>
+<div id="alert" class="alert hidden" role="alert"></div><div class="warning" id="backupPanel"><span id="backupStatus">Kiểm tra bản sao trên trình duyệt…</span> <button id="restoreLocal" class="secondary" disabled>Khôi phục bản sao</button></div><div id="storageWarning" class="warning hidden">Render dùng bộ nhớ tạm. Dashboard tự lưu checkpoint trên trình duyệt khi mở; tải thêm ZIP trước khi deploy hoặc đổi máy.</div>
 <section class="metrics" aria-label="Tiến độ tổng quan">
 <div class="metric"><span>Công ty trong phạm vi</span><strong id="mTotal">0</strong><small>161 đến STT cuối</small></div>
 <div class="metric"><span>Website</span><strong id="mWebsite">0</strong><small>Đã tìm nguồn</small></div>

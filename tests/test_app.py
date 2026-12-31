@@ -61,7 +61,24 @@ class AppTests(unittest.TestCase):
             self.assertIn("161.png",z.namelist());self.assertNotIn("162.png",z.namelist());im=Image.open(io.BytesIO(z.read("161.png")));self.assertEqual(im.size,(200,100));self.assertEqual(im.getpixel((50,22)),(255,0,0,255));self.assertEqual(im.getpixel((0,0)),(255,255,255,255))
         self.assertTrue(all(r["status"]=="NEW" for r in app.rows_read()[:160]))
         # source import doesn't overwrite approved item
-        self.assertEqual(self.post_file("/api/claude","logos.zip",raw).json()["skipped_approved"],1)
+        repeat=self.post_file("/api/claude","logos.zip",raw).json()
+        self.assertEqual(repeat["skipped_approved"],1)
+        self.assertEqual(repeat["skipped_ready"],1)
+        # checkpoint while job flagged running should preserve committed results
+        app.JOB.update(running=True,stage="logos",done=2,total=3);app.persist_job()
+        recovered=app.recovered_job(app.DATA)
+        self.assertFalse(recovered["running"]);self.assertEqual(recovered["stage"],"interrupted")
+        checkpoint=self.c.get("/api/download/checkpoint");self.assertEqual(checkpoint.status_code,200)
+        app.JOB["running"]=False
+        with tempfile.TemporaryDirectory() as fresh,patch.object(app,"DATA",Path(fresh)):
+            res=self.post_file("/api/import","checkpoint.zip",checkpoint.content)
+            self.assertEqual(res.status_code,200,res.text)
+            self.assertEqual(self.c.get("/api/state").json()["counts"]["logos"],2)
+            self.assertEqual(self.c.get("/api/state").json()["job"]["stage"],"interrupted")
+            with patch.object(app,"local_or_web",side_effect=AssertionError("Must skip existing logos")) as process:
+                self.assertEqual(self.c.post("/api/run",headers=self.h,json={"ai":False,"retry_missing":True}).status_code,200)
+                self.wait()
+                process.assert_not_called()
     def test_csv_and_invalid_page(self):
         res=self.post_file("/api/claude","sources.csv",b"STT,company_name,website,logo_url\n161,Co 161,https://example.com,https://example.com/logo.png\n")
         self.assertEqual(res.status_code,200,res.text)

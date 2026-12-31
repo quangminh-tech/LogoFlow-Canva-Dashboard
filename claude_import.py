@@ -52,10 +52,15 @@ def import_source(work,rows,raw,engine,is_zip):
     else:manifest=read_manifest(raw,valid.values())
     if not manifest and not assets:raise ValueError("Không có logo/nguồn trong phạm vi")
     # Store approved originals untouched. Imported files are staged for run, not yet approved.
-    updated=0;skipped=0; errors=[]
+    updated=0;skipped=0;skipped_ready=0; errors=[]
     for n in sorted(set(manifest)|set(assets)):
         r=valid[n]
         if r.get("approved"):skipped+=1;continue
+        if r.get("logo_file") and engine.background_ready(r):
+            try:
+                engine.validate_logo(work,r)
+                skipped_ready+=1;continue
+            except Exception:pass
         v=manifest.get(n,{})
         if v:
             for k in ("website","logo_url"):
@@ -78,4 +83,4 @@ def import_source(work,rows,raw,engine,is_zip):
         updated+=1
     if z:z.close()
     engine.save(work,rows)
-    return {"imported":updated,"skipped_approved":skipped,"errors":errors}
+    return {"imported":updated,"skipped_approved":skipped,"skipped_ready":skipped_ready,"errors":errors}

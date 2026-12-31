@@ -128,3 +128,18 @@ ALLOW_LOCAL_DEV=true uvicorn app:app --host 127.0.0.1 --port 8000
 Không dùng ALLOW_LOCAL_DEV=true trên Internet.
 Tests gồm scope 161–208, CSV/ZIP, không gọi AI API, duyệt, Canva JSON
 giữ đúng trang, nhúng ảnh Excel, PNG overlay và bảo vệ basic auth.
+
+## Checkpoint và khôi phục phiên
+- Reload tab không tạo phiên mới; dashboard đọc trạng thái server.
+- Trạng thái job được ghi atomically vào job.json. Nếu process restart nhưng
+  ổ đĩa còn nguyên, hiển thị Phiên bị gián đoạn và cho phép tiếp tục.
+- Trong lúc dashboard mở, IndexedDB trên cùng trình duyệt/origin lưu bản
+  checkpoint ZIP gần nhất tự động (tối đa 15 giây giữa lần ghi, nếu có thay đổi).
+  Chỉ gồm Excel, nguồn, logo và trạng thái job đã commit; không chứa password.
+  Nếu server trống, dùng Khôi phục bản sao. Không tự ghi đè bản sao có nhiều
+  logo/duyệt hơn. Tải checkpoint thủ công trước khi deploy hoặc đổi máy.
+- Không tự chạy lại job khi server khởi động; bấm Tiếp tục để bỏ qua logo
+  hợp lệ đã tạo, không thử lại lỗi trừ khi bật checkbox.
+- Không đảm bảo lưu khi đóng trình duyệt, xóa dữ liệu site hoặc server
+  restart trước snapshot đầu tiên. Render free có ổ đĩa tạm; chỉ disk
+  persistent mới giữ file server qua redeploy/restart.

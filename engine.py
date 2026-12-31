@@ -14,7 +14,7 @@ CANVA_API = "https://api.canva.com/rest/v1"
 GROUP_LINKS = {
     1: "https://canva.link/bjjeq8xnhfluylj",
     2: "https://canva.link/l6datuk3lg69vio",
-    3: "https://canva.link/6ka4bbciqt5nsdb",
+    3: "https://www.canva.com/design/DAHfShY8OoU/akjpJAs1u9HX4zSQ8tZ-SQ/edit",
 }
 FIELDS = ["stt","company","short_name","group","status","website","logo_url","website_evidence","logo_source","grounding_sources","logo_file","original_file","background","approved","asset_id","asset_job_id","design_id","design_url","autofill_job_id","error"]
 MAX_BYTES = 12 * 1024 * 1024

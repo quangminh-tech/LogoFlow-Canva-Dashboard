@@ -20,6 +20,15 @@ trong luồng giao diện mặc định.
    Render có thể sleep hoặc thiếu RAM khi dùng Chromium/rembg; ưu tiên file
    logo CSV/ZIP trực tiếp, 1–2 workers và tắt AI tách nền.
 
+### Sửa lỗi Render ModuleNotFoundError: compose
+Upload **toàn bộ** mã nguồn mới lên cùng thư mục Dockerfile trong GitHub.
+Kiểm tra GitHub có app.py, compose.py, claude_import.py, engine.py, engine_hotfix.py,
+requirements.txt, Dockerfile và static/ ngay ở root service.
+Không chỉ thay app.py. Dockerfile mới COPY toàn bộ mã nguồn và kiểm tra import
+ngay khi build, nên thiếu module sẽ báo lỗi ở build thay vì restart liên tục.
+Render → Manual Deploy → Clear build cache & deploy (nếu có). Kiểm tra commit
+mới nhất và Root Directory trỏ đúng thư mục chứa Dockerfile.
+
 ## B. Chạy với Claude (không API)
 
 - Tải Excel gốc (STT, Tên công ty, Tên viết tắt) vào **Nạp Excel**.
@@ -41,7 +50,7 @@ trong luồng giao diện mặc định.
 
 ## C. Chèn thẳng Canva, giữ các trang gốc (Inside Canva SDK)
 
-Thiết kế mục tiêu: https://canva.link/6ka4bbciqt5nsdb.
+Thiết kế mục tiêu: https://www.canva.com/design/DAHfShY8OoU/akjpJAs1u9HX4zSQ8tZ-SQ/edit.
 Đã kiểm tra qua link chia sẻ: trang 1 và 48 có kích thước 1920×1080,
 không có trang 49 trong kết quả. Cần đối chiếu tên từng trang (chưa xác
 minh tên 48 trang).

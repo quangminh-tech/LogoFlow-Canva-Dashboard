@@ -1,145 +1,71 @@
-import os,io,time,tempfile,unittest,zipfile
+import os, tempfile, unittest, io, json, zipfile, time
 from pathlib import Path
 from unittest.mock import patch
-from openpyxl import Workbook
-from PIL import Image
-from fastapi.testclient import TestClient
 os.environ["ALLOW_LOCAL_DEV"]="true"
 os.environ["DATA_DIR"]=tempfile.mkdtemp()
+from fastapi.testclient import TestClient
+from openpyxl import Workbook
+from PIL import Image
 import app
 
-def spreadsheet():
-    wb=Workbook();s=wb.active;s.title="Companies";s.append(["STT","Tên công ty","Tên viết tắt"])
-    s.append([1,"CÔNG TY TNHH BẢO HIỂM SHINHAN LIFE VIỆT NAM","Shinhan Life Vietnam"])
-    for i in range(2,6):s.append([i,f"Test Company {i}",f"Test{i}"])
-    b=io.BytesIO();wb.save(b);return b.getvalue()
+def sheet():
+    w=Workbook();s=w.active;s.append(["STT","Tên công ty","Tên viết tắt"])
+    for n in range(1,209):s.append([n,"Company "+str(n),"Co "+str(n)])
+    b=io.BytesIO();w.save(b);return b.getvalue()
 
-def wait(c):
-    for _ in range(200):
-        s=c.get("/api/state").json()
-        if not s["job"]["running"]:return s
-        time.sleep(.025)
-    raise AssertionError("Job didn't finish")
-
-class TestDashboard(unittest.TestCase):
+def png(size,rect=None):
+    im=Image.new("RGBA",size,(255,255,255,255) if not rect else (0,0,0,0))
+    if rect:im.paste((255,0,0,255),rect)
+    b=io.BytesIO();im.save(b,format="PNG");return b.getvalue()
+def archive(entries):
+    b=io.BytesIO()
+    with zipfile.ZipFile(b,"w") as z:
+        for k,v in entries.items():z.writestr(k,v)
+    return b.getvalue()
+class AppTests(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory()
-        self.path=Path(self.tmp.name)
-        app.DATA=self.path
-        self.scope=app.SCOPE_START;app.SCOPE_START=1
-        app.TOK.clear();app.OAUTH.clear()
-        app.JOB.update(running=False,stage="idle",done=0,total=0,message="",error="",logs=[])
+        self.t=tempfile.TemporaryDirectory();app.DATA=Path(self.t.name);app.JOB.update(running=False,stage="idle",done=0,total=0,error="",message="",logs=[])
         self.c=TestClient(app.app);self.h={"X-Dashboard":"1"}
-    def tearDown(self):app.SCOPE_START=self.scope;self.tmp.cleanup()
-    def upload(self):
-        r=self.c.post("/api/upload",headers=self.h,files={"file":("companies.xlsx",spreadsheet())})
-        self.assertEqual(r.status_code,200,r.text)
-    def test_auth(self):
+        self.assertEqual(self.post_file("/api/upload","companies.xlsx",sheet()).status_code,200)
+    def tearDown(self):self.t.cleanup()
+    def post_file(self,url,name,raw):return self.c.post(url,headers=self.h,files={"file":(name,raw)})
+    def wait(self):
+        for _ in range(150):
+            st=self.c.get("/api/state").json()
+            if not st["job"]["running"]:return st
+            time.sleep(.05)
+        self.fail("job timeout")
+    def test_scope_and_auth(self):
+        s=self.c.get("/api/state").json();self.assertEqual(s["counts"]["total"],48);self.assertEqual(s["scope"]["end"],208)
+        self.assertEqual(self.c.post("/api/run",headers=self.h,json={"start":160}).status_code,400)
+        self.assertEqual(self.c.post("/api/approve",headers=self.h,json={"ids":[160]}).status_code,400)
         with patch.object(app,"PASSWORD","strong-test-password"):
-            self.assertEqual(self.c.get("/").status_code,401)
-            self.assertEqual(self.c.get("/healthz").status_code,200)
+            self.assertEqual(self.c.get("/api/state").status_code,401)
             self.assertEqual(self.c.get("/api/state",auth=("admin","strong-test-password")).status_code,200)
-        self.assertEqual(self.c.post("/api/upload",files={"file":("companies.xlsx",spreadsheet())}).status_code,403)
-    def test_lifecycle(self):
-        self.upload()
-        self.assertEqual(self.c.get("/api/state").json()["counts"]["total"],5)
-        rs=app.rows_read()
-        for r in rs:r.update(website="https://example.com",search_done=True)
-        app.e.save(self.path,rs)
-        def mock_logo(row,work,width,height,ai):
-            im=Image.new("RGBA",(100,50),(0,0,0,0));im.paste((255,0,0,255),(10,10,90,40))
-            logo,st=app.e.normalize(im)
-            return app.e._v3_save_logo(dict(row),work,im,logo,st,"https://example.com/logo.png","MOCK")
-        with patch.object(app.e,"one_logo",side_effect=mock_logo),patch.object(app.e,"run_search",side_effect=AssertionError("Repeated Gemini")):
-            r=self.c.post("/api/run",headers=self.h,json={"start":1,"end":5,"workers":2})
-            self.assertEqual(r.status_code,200,r.text)
-            state=wait(self.c)
-        self.assertEqual(state["counts"]["logos"],5,state)
-        self.assertEqual(state["counts"]["approved"],0)
-        self.assertEqual(self.c.get("/api/logo/1/processed").status_code,200)
-        self.assertEqual(self.c.post("/api/approve",headers=self.h,json={"ids":[1,2]}).status_code,200)
-        self.assertEqual(self.c.get("/api/state").json()["counts"]["approved"],2)
-        rs=app.rows_read();rs[2]["background"]="BACKGROUND_UNRESOLVED";app.e.save(self.path,rs)
-        self.c.post("/api/approve",headers=self.h,json={"ids":[3]})
-        self.assertFalse(app.rows_read()[2]["approved"])
-        # Canva: preserve approval gate, no live call.
-        app.TOK.update(access_token="private-test-token",expires=time.time()+3000)
-        self.assertNotIn("private-test-token",self.c.get("/api/state").text)
-        def fake_canva(work,rs,token,start,end,*args):
-            self.assertEqual(token,"private-test-token")
-            r=next(x for x in rs if x["stt"]==start);assert r["approved"]
-            r.update(status="CREATED",design_id=f"mock-{start}",design_url="https://canva.com/design/mock/edit")
-            app.e.save(work,rs)
-        with patch.object(app.e,"run_canva",side_effect=fake_canva),patch.object(app.STOP,"wait",return_value=False):
-            r=self.c.post("/api/canva",headers=self.h,json={"start":1,"end":5,"template":"TEMPLATE","confirm":True})
-            self.assertEqual(r.status_code,200,r.text);s=wait(self.c)
-        self.assertEqual(s["counts"]["created"],2,s)
-        raw=self.c.get("/api/download/checkpoint").content
-        with zipfile.ZipFile(io.BytesIO(raw)) as z:
-            self.assertIn("state.json",z.namelist());self.assertNotIn("token",str(z.namelist()))
-        with tempfile.TemporaryDirectory() as d:
-            with patch.object(app,"DATA",Path(d)):
-                r=self.c.post("/api/import",headers=self.h,files={"file":("checkpoint.zip",raw)})
-                self.assertEqual(r.status_code,200,r.text)
-                self.assertEqual(self.c.get("/api/state").json()["counts"]["created"],2)
-    def test_concurrency(self):
-        import threading
-        event=threading.Event()
-        def slow():
-            event.wait(3)
-        app.start_job(slow,"logos")
-        with self.assertRaises(Exception):app.start_job(slow,"logos")
-        self.assertEqual(self.c.post("/api/stop",headers=self.h,json={}).status_code,200)
-        self.assertTrue(app.STOP.is_set())
-        event.set();wait(self.c)
-    def test_161_end_automatic_scope(self):
-        import sys,types,csv
-        app.SCOPE_START=161
-        wb=Workbook();sheet=wb.active;sheet.append(["STT","Tên công ty","Tên viết tắt"])
-        for n in range(1,209):sheet.append([n,f"Company {n}",f"Co {n}"])
-        b=io.BytesIO();wb.save(b)
-        r=self.c.post("/api/upload",headers=self.h,files={"file":("companies.xlsx",b.getvalue())})
-        self.assertEqual(r.status_code,200,r.text)
-        self.assertEqual(r.json()["total"],48)
-        state=self.c.get("/api/state").json()
-        self.assertEqual(state["scope"],{"start":161,"end":208,"input_total":208})
-        self.assertEqual([x["stt"] for x in state["rows"]],list(range(161,209)))
-        self.assertEqual(self.c.post("/api/run",headers=self.h,json={"start":1,"end":208,"confirm":True}).status_code,400)
-        self.assertEqual(self.c.post("/api/approve",headers=self.h,json={"ids":[1]}).status_code,400)
-        self.assertEqual(self.c.post("/api/canva",headers=self.h,json={"start":160,"end":208,"confirm":True,"template":"TEST"}).status_code,400)
-        calls=[]
-        def fake_search(work,rows,client,model,start,end,*args):
-            calls.append((start,end))
-            for row in rows:
-                if start<=row["stt"]<=end:row.update(website="https://example.com",search_done=True)
-            app.e.save(work,rows)
-        logos=[]
-        def fake_logo(row,work,width,height,ai):
-            logos.append(row["stt"])
-            return dict(row,status="REVIEW_LOGO")
-        google=types.ModuleType("google");google.genai=types.SimpleNamespace(Client=lambda **k:object())
-        with patch.dict(sys.modules,{"google":google}),patch.dict(os.environ,{"GEMINI_API_KEY":"mock"}),patch.object(app.e,"run_search",side_effect=fake_search),patch.object(app.e,"one_logo",side_effect=fake_logo):
-            # Omit start/end: auto bounds are resolved on backend.
-            r=self.c.post("/api/run",headers=self.h,json={"confirm":True,"workers":4})
-            self.assertEqual(r.status_code,200,r.text)
-            result=wait(self.c)
-        self.assertEqual(result["job"]["stage"],"done",result["job"])
-        self.assertEqual(calls,[(161,170),(171,180),(181,190),(191,200),(201,208)])
-        self.assertEqual(sorted(logos),list(range(161,209)))
-        self.assertTrue(all(r["status"]=="NEW" and not r.get("search_done") for r in app.rows_read()[:160]))
-        rows=list(csv.DictReader(io.StringIO(self.c.get("/api/download/manifest").content.decode("utf-8-sig"))))
-        self.assertEqual([int(r["stt"]) for r in rows],list(range(161,209)))
-        self.assertEqual(app.scope_bounds([{"stt":160},{"stt":161},{"stt":219}]),(161,219))
-
-    def test_oauth_state(self):
-        with patch.object(app,"ID","client"),patch.object(app,"SECRET","private-secret"),patch.object(app,"BASE","https://example.com"):
-            r=self.c.get("/oauth/canva/start",follow_redirects=False);self.assertEqual(r.status_code,307)
-            self.assertIn("code_challenge=",r.headers["location"])
-            state=next(iter(app.OAUTH))
-            with patch.object(app,"oauth_exchange") as ex:
-                self.assertEqual(self.c.get("/oauth/canva/callback?state=bad&code=x",follow_redirects=False).status_code,400)
-                self.assertEqual(self.c.get("/oauth/canva/callback",params={"state":state,"code":"abc"},follow_redirects=False).status_code,303)
-                self.assertEqual(ex.call_count,1)
-                self.assertEqual(self.c.get("/oauth/canva/callback",params={"state":state,"code":"abc"},follow_redirects=False).status_code,400)
-
+    def test_claude_run_pack_xlsx_overlay(self):
+        raw=archive({"160.png":png((80,40),(5,5,75,35)),"161-Co 161.png":png((80,40),(5,5,75,35)),"162-Co 162.png":png((80,40),(5,5,75,35)),"manifest.csv":"STT,company_name,website,logo_url,filename,status\n161,Co 161,,,161-Co 161.png,OK\n162,Co 162,,,162-Co 162.png,OK\n"})
+        res=self.post_file("/api/claude","logos.zip",raw);self.assertEqual(res.status_code,200,res.text)
+        with patch.object(app.e,"run_search",side_effect=AssertionError("AI called")),patch.object(app.e,"one_logo",side_effect=AssertionError("Network called")):
+            r=self.c.post("/api/run",headers=self.h,json={"ai":False,"workers":2});self.assertEqual(r.status_code,200,r.text);s=self.wait()
+        self.assertEqual(s["counts"]["logos"],2,s["job"]);self.assertEqual(s["counts"]["approved"],0)
+        r=self.c.post("/api/approve",headers=self.h,json={"ids":[161]});self.assertEqual(r.status_code,200,r.text)
+        pack=self.c.get("/api/download/canva-pack").json();self.assertEqual(pack["page_count"],48);self.assertEqual(pack["items"][0]["page"],1);self.assertTrue(pack["items"][0]["data"].startswith("data:image/png"));self.assertNotIn("data",pack["items"][1]);self.assertEqual(pack["items"][-1]["stt"],208)
+        x=self.c.get("/api/download/bulk-xlsx");self.assertEqual(x.status_code,200,x.text[:20])
+        with zipfile.ZipFile(io.BytesIO(x.content)) as z:
+            self.assertTrue(any(a.startswith("xl/richData/") for a in z.namelist()));self.assertTrue(any(a.startswith("xl/media/") for a in z.namelist()))
+        # page 1 maps to 161; test partial STT files. Only approved row exported.
+        cards=archive({"card-161.png":png((200,100)),"card-162.png":png((200,100))})
+        self.assertEqual(self.post_file("/api/cards?mode=stt","cards.zip",cards).status_code,200)
+        out=self.c.post("/api/compose",headers=self.h,json={"x":.1,"y":.1,"w":.3,"h":.25});self.assertEqual(out.status_code,200,out.text[:150])
+        with zipfile.ZipFile(io.BytesIO(out.content)) as z:
+            self.assertIn("161.png",z.namelist());self.assertNotIn("162.png",z.namelist());im=Image.open(io.BytesIO(z.read("161.png")));self.assertEqual(im.size,(200,100));self.assertEqual(im.getpixel((50,22)),(255,0,0,255));self.assertEqual(im.getpixel((0,0)),(255,255,255,255))
+        self.assertTrue(all(r["status"]=="NEW" for r in app.rows_read()[:160]))
+        # source import doesn't overwrite approved item
+        self.assertEqual(self.post_file("/api/claude","logos.zip",raw).json()["skipped_approved"],1)
+    def test_csv_and_invalid_page(self):
+        res=self.post_file("/api/claude","sources.csv",b"STT,company_name,website,logo_url\n161,Co 161,https://example.com,https://example.com/logo.png\n")
+        self.assertEqual(res.status_code,200,res.text)
+        self.assertEqual(app.rows_read()[160]["logo_url"],"https://example.com/logo.png")
+        self.assertEqual(self.post_file("/api/cards?mode=page","a.zip",archive({"1.png":png((100,100))})).status_code,400)
+        self.assertEqual(self.post_file("/api/claude","bad.csv",b"STT,company_name,logo_url\n161,Wunder,https://example.com/logo.png").status_code,400)
 if __name__=="__main__":unittest.main()

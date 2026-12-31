@@ -9,16 +9,6 @@ services:
         sync: false
       - key: ADMIN_USERNAME
         value: admin
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: GEMINI_MODEL
-        value: gemini-3.8-flash
-      - key: CANVA_CLIENT_ID
-        sync: false
-      - key: CANVA_CLIENT_SECRET
-        sync: false
-      - key: PUBLIC_BASE_URL
-        sync: false
       - key: DATA_DIR
         value: /app/data
       - key: PERSISTENT_STORAGE

@@ -2,8 +2,8 @@
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>LogoFlow · Quản lý thiệp</title><link rel="stylesheet" href="/static/style.css"></head>
 <body>
 <aside class="sidebar">
-  <a class="brand" href="/"><span class="brandmark">L</span><span>LogoFlow<small>Canva automation</small></span></a>
-  <nav><a class="nav active" href="#dashboard">Tổng quan</a><a class="nav" href="#companies">Danh sách công ty</a><a class="nav" href="#connections">Kết nối</a><a class="nav" href="#activity">Nhật ký</a></nav>
+  <a class="brand" href="/"><span class="brandmark">L</span><span>LogoFlow<small>Claude → Canva</small></span></a>
+  <nav><a class="nav active" href="#dashboard">Tổng quan</a><a class="nav" href="#companies">Danh sách công ty</a><a class="nav" href="#connections">Canva & thành phẩm</a><a class="nav" href="#activity">Nhật ký</a></nav>
   <div class="side-bottom"><span class="status-dot"></span> Cloud workspace <small>Private dashboard</small></div>
 </aside>
 <main>
@@ -14,32 +14,43 @@
 <div class="metric"><span>Website</span><strong id="mWebsite">0</strong><small>Đã tìm nguồn</small></div>
 <div class="metric"><span>Logo sẵn sàng</span><strong id="mLogos">0</strong><small>PNG sau xử lý</small></div>
 <div class="metric"><span>Đã duyệt</span><strong id="mApproved">0</strong><small>Chờ tạo thiệp</small></div>
-<div class="metric accent"><span>Thiệp đã tạo</span><strong id="mCreated">0</strong><small>Canva</small></div>
+<div class="metric accent"><span>Ảnh thiệp đã nạp</span><strong id="mCreated">0</strong><small>PNG / ZIP</small></div>
 </section>
 <section class="workspace-grid">
 <article class="panel run-panel">
-<div class="panel-heading"><div><h2>Chạy tự động</h2><p>Nạp Excel đầy đủ; chỉ xử lý STT từ 161 đến hết.</p></div><span class="tag" id="geminiState">Gemini</span></div>
+<div class="panel-heading"><div><h2>Chạy tự động</h2><p>Nạp Excel đầy đủ; chỉ xử lý STT từ 161 đến hết.</p></div><span class="tag" id="geminiState">Không dùng API AI</span></div>
 <div class="upload"><div><strong>Danh sách khách hàng</strong><small id="uploadStatus">Chưa có file Excel</small></div><div class="upload-actions"><label class="button secondary">Nạp Excel<input id="xlsx" type="file" accept=".xlsx" hidden></label><label class="button ghost">Khôi phục ZIP<input id="checkpoint" type="file" accept=".zip" hidden></label></div></div>
+<div class="upload"><div><strong>Logo và nguồn từ Claude</strong><small id="claudeStatus">ZIP ảnh hoặc CSV URL, không cần API key</small></div><label class="button secondary">Nạp ZIP / CSV<input id="claudeFile" type="file" accept=".zip,.csv" hidden></label></div>
 <div class="fields"><label>Từ STT<input id="start" type="number" min="161" value="161"></label><label>Đến STT<input id="end" type="number" min="161" placeholder="Tự nhận từ Excel"></label><label>Luồng xử lý<select id="workers"><option value="1">1 · Nhẹ</option><option value="2" selected>2 · Cân bằng</option><option value="4">4 · Nhanh</option></select></label></div>
 <div class="presets"><button id="testRange" class="chip">Test 5 công ty</button><button id="allRange" class="chip">161–END (tự động)</button></div>
-<div class="checks"><label><input id="autoAi" type="checkbox" checked> AI tách nền khó</label><label><input id="retry" type="checkbox"> Thử lại logo lỗi</label></div>
+<div class="checks"><label><input id="autoAi" type="checkbox"> AI local tách nền khó (tốn RAM)</label><label><input id="retry" type="checkbox"> Thử lại logo lỗi</label></div>
 <div class="run-actions"><button id="run" class="primary">▶ Chạy tự động</button><button id="stop" class="danger" disabled>Dừng phiên</button></div>
 <div class="progress-section"><div><strong id="stageLabel">Sẵn sàng</strong><span id="progressText">0/0</span></div><progress id="progress" value="0" max="1"></progress><p id="jobMessage">Chọn phạm vi để bắt đầu.</p></div>
 </article>
 <article id="connections" class="panel">
-<div class="panel-heading"><div><h2>Kết nối Canva</h2><p>Chỉ tạo thiệp từ những logo đã duyệt.</p></div><span id="canvaState" class="tag">Chưa kết nối</span></div>
-<div class="connection-row"><span class="canva-icon">C</span><div><strong>Canva REST API</strong><small id="canvaDesc">Cấu hình ứng dụng OAuth</small></div><a id="connect" class="button secondary" href="/oauth/canva/start">Kết nối</a></div>
-<details><summary>Cấu hình OAuth một lần</summary><div class="detail"><p>Đặt redirect URL này trong Canva Developer Portal:</p><code id="callback">Cần PUBLIC_BASE_URL</code><p>Scopes: asset:read, asset:write, design:content:read, design:content:write</p><button class="ghost" id="disconnect">Ngắt kết nối</button></div></details>
-<label class="field">URL chỉnh sửa hoặc ID thiệp mẫu<input id="template" placeholder="https://www.canva.com/design/..." autocomplete="off"></label>
-<div class="fields two"><label>Chế độ<select id="mode"><option value="create_design">Tạo thiệp mới</option><option value="upload_only">Chỉ upload logo</option></select></label><label>Phạm vi<span class="rangeInfo" id="canvaRange">161–END</span></label></div>
-<p class="hint">Mẫu một trang có trường <b>customer_logo</b> và <b>company_name</b>. Không chỉnh sửa ba thiết kế gốc.</p>
-<button id="canvaRun" class="primary full">Tạo thiệp đã duyệt</button>
+<div class="panel-heading"><div><h2>Chèn logo vào Canva</h2><p>Gói dữ liệu giữ nguyên thứ tự trang, chỉ gồm logo đã duyệt.</p></div><span class="tag ok">Không cần REST API</span></div>
+<div class="connection-row"><span class="canva-icon">C</span><div><strong>Thiệp 161–END</strong><small>Trang 1 = STT 161 · mở bản sao có quyền chỉnh sửa</small></div><a class="button secondary" href="https://canva.link/6ka4bbciqt5nsdb" target="_blank" rel="noopener noreferrer">Mở Canva ↗</a></div>
+<button id="packExport" class="primary full">Tải gói chèn Canva JSON</button>
+<p class="hint">Dùng tiện ích Inside Canva đi kèm mã nguồn. Cần cấu hình quyền SDK trong Developer Portal một lần; không cần OAuth REST.</p>
+<button id="bulkExport" class="secondary full">Tải XLSX Bulk Create (ảnh trong ô)</button>
+<p class="hint">Hoặc dùng Canva Pro → Bulk Create → tải Excel → nối khung ảnh cạnh FPT. Tạo bản mới, không đổi bản gốc.</p>
+<details><summary>Xuất thiệp PNG không cần Canva SDK</summary>
+<label class="field">Cách ánh xạ ZIP ảnh<select id="cardMode"><option value="page">Số trang 1–N theo thứ tự Excel</option><option value="stt">Tên ảnh kết thúc bằng STT</option></select></label>
+<label class="button secondary full">Nạp ZIP ảnh thiệp gốc<input id="cardZip" type="file" accept=".zip" hidden></label>
+<p id="cardStatus" class="hint">Chưa có ảnh thiệp</p>
+<details><summary>Đối chiếu thứ tự trang</summary><div id="cardMapping" class="mapping"></div></details>
+<label class="field">Xem trước trang<select id="cardSelect"></select></label>
+<canvas id="cardCanvas" width="800" height="450" aria-label="Kéo chọn vùng đặt logo"></canvas>
+<p class="hint" id="boxInfo">Kéo chuột vẽ vùng cạnh FPT một lần.</p>
+<button id="resetBox" class="secondary">Xóa vùng chọn</button>
+<button id="exportCards" class="primary full">Xuất ZIP thiệp đã duyệt</button>
+</details>
 </article>
 </section>
 <section id="companies" class="panel company-panel">
 <div class="panel-heading"><div><h2>Danh sách logo</h2><p>Kiểm tra logo thật trước khi tạo thành phẩm.</p></div><div class="toolbar"><button id="downloadCsv" class="secondary">Tải CSV</button><button id="approve" class="primary" disabled>Duyệt đã chọn <span id="selectedCount">0</span></button></div></div>
-<div class="filter-row"><div class="tabs" id="tabs"><button class="tab selected" data-group="all">161–END</button></div><div class="filters"><input id="search" placeholder="Tìm tên công ty / STT"><select id="statusFilter"><option value="all">Mọi trạng thái</option><option value="ready">Chờ duyệt</option><option value="error">Cần kiểm tra</option><option value="approved">Đã duyệt</option><option value="created">Đã tạo thiệp</option></select></div></div>
-<div class="table-wrap"><table><thead><tr><th><input id="selectPage" type="checkbox" aria-label="Chọn trang hiện tại"></th><th>STT / Nhóm</th><th>Công ty</th><th>Logo</th><th>Trạng thái</th><th>Nguồn / Canva</th><th></th></tr></thead><tbody id="companyRows"></tbody></table></div>
+<div class="filter-row"><div class="tabs" id="tabs"><button class="tab selected" data-group="all">161–END</button></div><div class="filters"><input id="search" placeholder="Tìm tên công ty / STT"><select id="statusFilter"><option value="all">Mọi trạng thái</option><option value="ready">Chờ duyệt</option><option value="error">Cần kiểm tra</option><option value="approved">Đã duyệt</option></select></div></div>
+<div class="table-wrap"><table><thead><tr><th><input id="selectPage" type="checkbox" aria-label="Chọn trang hiện tại"></th><th>STT / Nhóm</th><th>Công ty</th><th>Logo</th><th>Trạng thái</th><th>Nguồn</th><th></th></tr></thead><tbody id="companyRows"></tbody></table></div>
 <div id="empty" class="empty"><strong>Chưa có danh sách công ty</strong><p>Nạp Excel để bắt đầu quy trình tự động hóa.</p></div>
 <div class="pagination"><span id="pageText">0 công ty</span><div><button id="prev" class="secondary">‹ Trước</button><button id="next" class="secondary">Sau ›</button></div></div>
 </section>

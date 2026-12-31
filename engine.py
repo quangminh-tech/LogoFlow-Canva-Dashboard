@@ -27,12 +27,18 @@ def excel_rows(filename):
     it = s.values
     columns = [str(v or "").strip() for v in next(it)]
     a,b,c = (columns.index(x) for x in ["STT","Tên công ty","Tên viết tắt"])
+    website_col=next((i for i,x in enumerate(columns) if x.lower() in ("website","domain","url website","trang web")),None)
     rows=[]
     for v in it:
         if v[a] is None: continue
         n=int(v[a])
         if n<=0 or not v[b] or not v[c]: raise ValueError(f"Invalid company data at STT {n}")
-        rows.append({"stt":n,"company":str(v[b]).strip(),"short_name":str(v[c]).strip(),"group":group_for(n),"status":"NEW","approved":False})
+        row={"stt":n,"company":str(v[b]).strip(),"short_name":str(v[c]).strip(),"group":group_for(n),"status":"NEW","approved":False}
+        if website_col is not None and website_col<len(v) and v[website_col]:
+            url=str(v[website_col]).strip()
+            if "://" not in url:url="https://"+url
+            if url.startswith("https://"):row.update(website=url,search_done=True,status="WEBSITE_CANDIDATE",manual_override=True)
+        rows.append(row)
     w.close()
     rows.sort(key=lambda r:r["stt"])
     if not rows or len(set(r["stt"] for r in rows)) != len(rows): raise ValueError("Empty or duplicate STT")

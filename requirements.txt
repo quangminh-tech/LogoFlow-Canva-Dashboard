@@ -11,3 +11,4 @@ defusedxml>=0.7,<1
 numpy>=1.26,<3
 playwright>=1.57,<2
 rembg[cpu]>=2.0.60,<3
+xlsxwriter>=3.2,<4
